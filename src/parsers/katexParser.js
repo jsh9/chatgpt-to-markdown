@@ -1,79 +1,51 @@
-const CONSTANTS = require('../constants');
+const { SELECTORS } = require('../constants');
 
-function shouldIgnoreKatexSubtree(node) {
-  if (!node || node.nodeType !== Node.ELEMENT_NODE) {
-    return false;
+function getLatex(element) {
+  // Since late 2026, ChatGPT keeps the LaTeX source on a wrapper element
+  const source = element.getAttribute('data-math-source');
+  if (source !== null && source.trim().length > 0) {
+    return source.trim();
   }
 
-  const className = typeof node.className === 'string' ? node.className : '';
-  const classList = className.split(/\s+/).filter(Boolean);
-
-  if (
-    classList.includes(CONSTANTS.KATEX_CLASSES.HTML) ||
-    classList.includes(CONSTANTS.KATEX_CLASSES.MATHML)
-  ) {
-    return true;
-  }
-
-  return false;
-}
-
-function parseKatexNode(node) {
-  if (!node || node.nodeType !== Node.ELEMENT_NODE) {
-    return null;
-  }
-
-  const className = typeof node.className === 'string' ? node.className : '';
-  const classList = className.split(/\s+/).filter(Boolean);
-
-  const hasKatexClass = classList.includes(CONSTANTS.KATEX_CLASSES.KATEX);
-  const hasDisplayClass = classList.includes(CONSTANTS.KATEX_CLASSES.DISPLAY);
-
-  if (!hasKatexClass && !hasDisplayClass) {
-    return null;
-  }
-
-  const parent = node.parentElement;
-  const parentIsDisplay = Boolean(
-    parent &&
-      parent.classList &&
-      typeof parent.classList.contains === 'function' &&
-      parent.classList.contains(CONSTANTS.KATEX_CLASSES.DISPLAY),
-  );
-
-  if (hasKatexClass && parentIsDisplay && !hasDisplayClass) {
-    // Skip the inner <span class="katex"> when a wrapping display node exists.
-    return null;
-  }
-
-  const annotation = node.querySelector(
+  const annotation = element.querySelector(
     'annotation[encoding="application/x-tex"]',
   );
+  return annotation ? annotation.textContent.trim() : '';
+}
 
-  if (!annotation || typeof annotation.textContent !== 'string') {
+function isDisplayMath(element) {
+  const displayAttribute = element.getAttribute('data-math-display');
+  if (displayAttribute !== null) {
+    return displayAttribute !== 'false';
+  }
+
+  return (
+    element.classList.contains('katex-display') ||
+    element.querySelector('.katex-display, math[display="block"]') !== null
+  );
+}
+
+/**
+ * Convert a formula to markdown.
+ *
+ * @param {Element} element
+ * @returns {string | null} `null` if `element` isn't a formula
+ */
+function parseMath(element) {
+  if (!element.matches(SELECTORS.MATH)) {
     return null;
   }
 
-  const latex = annotation.textContent.trim();
-
+  const latex = getLatex(element);
   if (latex.length === 0) {
-    return null;
+    // The source isn't available. An approximation is better than nothing.
+    const visual = element.querySelector('.katex-html') || element;
+    return visual.textContent.trim();
   }
 
-  if (hasDisplayClass || parentIsDisplay) {
-    return {
-      markdown: '$$\n' + latex + '\n$$',
-      type: 'display',
-    };
-  }
-
-  return {
-    markdown: `$${latex}$`,
-    type: 'inline',
-  };
+  return isDisplayMath(element) ? `\n\n$$\n${latex}\n$$\n\n` : `$${latex}$`;
 }
 
 module.exports = {
-  shouldIgnoreKatexSubtree,
-  parseKatexNode,
+  parseMath,
 };

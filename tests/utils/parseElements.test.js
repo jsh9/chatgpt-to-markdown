@@ -1,5 +1,6 @@
 const fs = require('fs');
 const { JSDOM } = require('jsdom');
+const findMessages = require('../../src/utils/findMessages');
 const parseElements = require('../../src/utils/parseElements');
 const testCaseDir = './tests/utils/test_cases/';
 const encoding = 'utf8';
@@ -29,17 +30,12 @@ test.each([
   ['timestamp_and_hr.html', 'timestamp_and_hr.md'],
   ['bold_and_headings.html', 'bold_and_headings.md'],
   ['explain_anova.html', 'explain_anova.md'],
+  ['2026_03_new_format.html', '2026_03_new_format.md'],
+  ['2026_12_new_format.html', '2026_12_new_format.md'],
 ])('%s => %s', (htmlFileName, mdFileName) => {
   const inputHtml = fs.readFileSync(testCaseDir + htmlFileName, encoding);
   const dom = new JSDOM(inputHtml);
-  global.document = dom.window.document;
-  const doc = dom.window.document;
-  let elements = doc.querySelectorAll('[data-message-author-role]');
-
-  if (!elements || elements.length === 0) {
-    elements = doc.querySelectorAll("[class*='min-h-[20px]']");
-  }
-  const parsedMd = parseElements(elements, 0);
+  const parsedMd = parseElements(findMessages(dom.window.document));
   const expectedMd = fs.readFileSync(testCaseDir + mdFileName, encoding);
   expect(parsedMd).toEqual(expectedMd);
 });

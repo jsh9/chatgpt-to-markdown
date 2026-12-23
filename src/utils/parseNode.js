@@ -13,176 +13,160 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 */
 
-const replaceString = require('./replaceString');
+const { SELECTORS, INLINE_ELEMENTS, HEADER_ELEMENTS } = require('../constants');
 const getHorizontalRules = require('./getHorizontalRules');
-const CONSTANTS = require('../constants');
-
-// Import modular parsers
 const {
-  maybeAddMessageHeading,
-  parseHeader,
-} = require('../parsers/headerParser');
-const {
-  shouldIgnoreKatexSubtree,
-  parseKatexNode,
-} = require('../parsers/katexParser');
+  isElement,
+  getTagName,
+  shouldIgnoreElement,
+} = require('../parsers/elementDetector');
+const { parseBlockQuote } = require('../parsers/blockQuoteParser');
+const { parseCodeBlock } = require('../parsers/codeParser');
+const { parseHeader } = require('../parsers/headerParser');
+const { parseImageGroup } = require('../parsers/imageParser');
+const { parseInline } = require('../parsers/inlineParser');
+const { parseMath } = require('../parsers/katexParser');
 const {
   parseOrderedList,
   parseUnorderedList,
+  parseFootnotes,
 } = require('../parsers/listParser');
-const { parseInlineCode, parseCodeBlock } = require('../parsers/codeParser');
 const { parseTable } = require('../parsers/tableParser');
-const { parseBlockQuote } = require('../parsers/blockQuoteParser');
 
+/**
+ * Convert a node and all its descendants to markdown.
+ *
+ * @param {Node} node
+ * @param {number} level - The nesting level of lists
+ * @returns {string}
+ */
 function parseNode(node, level) {
-  var nodeMarkdown = '';
-
-  if (node.nodeType === Node.ELEMENT_NODE) {
-    nodeMarkdown += maybeAddMessageHeading(node);
-
-    if (node.tagName === 'OL') {
-      nodeMarkdown += parseOrderedList(node, level, parseNode);
-    } else if (node.tagName === 'UL') {
-      nodeMarkdown += parseUnorderedList(node, level, parseNode);
-    } else if (CONSTANTS.BLOCK_ELEMENTS.includes(node.tagName)) {
-      nodeMarkdown += parseBlockElement(node, level);
-    } else {
-      throw new Error(
-        `Edge case encountered: node.tagName: ${node.tagName}\n` +
-          'Please contact the author.',
-      );
-    }
-  }
-  return nodeMarkdown;
-}
-
-function parseBlockElement(node, level) {
-  let nodeMarkdown = '';
-  const childNodes = node.childNodes;
-
-  for (var j = 0; j < childNodes.length; j++) {
-    const childNode = childNodes[j];
-
-    if (childNode.nodeType == Node.TEXT_NODE) {
-      nodeMarkdown += processTextNode(childNode);
-    }
-
-    if (childNode.nodeType === Node.ELEMENT_NODE) {
-      nodeMarkdown += processElementNode(childNode, level);
-    }
+  if (node.nodeType === Node.TEXT_NODE) {
+    return parseTextNode(node);
   }
 
-  return nodeMarkdown;
-}
-
-function processTextNode(textNode) {
-  const textContent = textNode.textContent;
-
-  if (typeof textContent !== 'string') {
+  if (!isElement(node)) {
     return '';
   }
 
-  const hasNewline = /\r?\n/.test(textContent);
-
-  if (!hasNewline) {
-    let normalized = textContent.replace(/\u00a0/g, ' ');
-    const hasLeadingSpace = /^\s/.test(normalized);
-    const hasTrailingSpace = /\s$/.test(normalized);
-    normalized = normalized.trim();
-
-    if (normalized.length === 0) {
-      return '';
-    }
-
-    if (hasLeadingSpace) {
-      normalized = ' ' + normalized;
-    }
-
-    if (hasTrailingSpace) {
-      normalized = normalized + ' ';
-    }
-
-    return normalized;
+  const math = parseMath(node);
+  if (math !== null) {
+    return math;
   }
 
-  const normalizedLines = textContent
-    .replace(/\u00a0/g, ' ')
+  if (shouldIgnoreElement(node)) {
+    return '';
+  }
+
+  if (isInlineElement(node)) {
+    return parseInline(node);
+  }
+
+  if (getTagName(node) === 'LI') {
+    // Whether there are empty lines between list items depends on their content
+    return parseChildNodes(node, level);
+  }
+
+  return parseBlock(node, level) + '\n\n';
+}
+
+function isInlineElement(element) {
+  return (
+    INLINE_ELEMENTS.includes(getTagName(element)) &&
+    // Some wrappers are <span> elements, too
+    element.querySelector('p, ul, ol, table, blockquote, pre') === null
+  );
+}
+
+function parseBlock(node, level) {
+  if (node.matches(SELECTORS.CODE_BLOCK)) {
+    return parseCodeBlock(node);
+  }
+
+  // The markdown that ChatGPT's own "copy" button would copy
+  if (node.getAttribute('data-markdown-copy-text')) {
+    return node.getAttribute('data-markdown-copy-text');
+  }
+
+  if (node.matches(SELECTORS.IMAGE_GROUP)) {
+    return parseImageGroup(node);
+  }
+
+  if (node.hasAttribute('data-footnotes')) {
+    return parseFootnotes(node, parseNode);
+  }
+
+  const tag = getTagName(node);
+
+  if (HEADER_ELEMENTS.includes(tag)) {
+    return parseHeader(node);
+  }
+
+  switch (tag) {
+    case 'P':
+      return parseInline(node).trim();
+    case 'OL':
+      return parseOrderedList(node, level, parseNode);
+    case 'UL':
+      return parseUnorderedList(node, level, parseNode);
+    case 'BLOCKQUOTE':
+      return parseBlockQuote(node, level, parseNode);
+    case 'TABLE':
+      return parseTable(node);
+    case 'HR':
+      return getHorizontalRules();
+    default:
+      // <div>, and everything that we don't know about: it's better to
+      // export the content without any formatting than to not export it at all
+      return parseChildNodes(node, level);
+  }
+}
+
+function parseChildNodes(node, level) {
+  let markdown = '';
+
+  node.childNodes.forEach((childNode) => {
+    const childMarkdown = parseNode(childNode, level);
+    const followsText = markdown.length > 0 && !markdown.endsWith('\n');
+
+    if (
+      followsText &&
+      isElement(childNode) &&
+      !isInlineElement(childNode) &&
+      childMarkdown.trim().length > 0 &&
+      !childMarkdown.startsWith('\n')
+    ) {
+      markdown += '\n\n';
+    }
+
+    markdown += childMarkdown;
+  });
+
+  return markdown;
+}
+
+function parseTextNode(textNode) {
+  const text = textNode.textContent.replace(/\u00a0/g, ' ');
+
+  if (!/\n/.test(text)) {
+    if (text.trim().length === 0) {
+      return isBetweenInlineElements(textNode) ? ' ' : '';
+    }
+    // Keep (only) the spaces between this text and its neighbors
+    return text.replace(/^\s+|\s+$/g, ' ');
+  }
+
+  return text
     .split(/\r?\n/)
-    .map((line) => line.trim());
-
-  const joined = normalizedLines.join('\n').trim();
-
-  return joined.length > 0 ? joined : '';
+    .map((line) => line.trim())
+    .join('\n')
+    .trim();
 }
 
-function processElementNode(childNode, level) {
-  const tag = childNode.tagName;
-  let nodeMarkdown = '';
-  let handled = false;
-
-  // Handle KaTeX first
-  if (shouldIgnoreKatexSubtree(childNode)) {
-    return '';
-  }
-
-  const katexContent = parseKatexNode(childNode);
-  if (katexContent) {
-    nodeMarkdown += katexContent.markdown;
-    if (katexContent.type === 'display') {
-      nodeMarkdown += '\n\n';
-    }
-    return nodeMarkdown;
-  }
-
-  // Handle different element types
-  if (CONSTANTS.HEADER_ELEMENTS.includes(tag)) {
-    nodeMarkdown += parseHeader(childNode, tag, replaceString);
-    handled = true;
-  } else if (CONSTANTS.PARAGRAPH_ELEMENTS.includes(tag)) {
-    nodeMarkdown += parseParagraph(childNode);
-    handled = true;
-  } else if (tag === 'SUB' || tag === 'SUP') {
-    nodeMarkdown += childNode.outerHTML;
-    handled = true;
-  } else if (tag === 'TIME') {
-    handled = true; // Skip TIME elements
-  } else if (tag === 'BLOCKQUOTE') {
-    nodeMarkdown += parseBlockQuote(childNode, level, parseNode);
-    handled = true;
-  } else if (tag === 'OL') {
-    nodeMarkdown += parseOrderedList(childNode, level, parseNode);
-    handled = true;
-  } else if (tag === 'UL') {
-    nodeMarkdown += parseUnorderedList(childNode, level, parseNode);
-    handled = true;
-  } else if (tag === 'PRE') {
-    nodeMarkdown += parseCodeBlock(childNode);
-    handled = true;
-  } else if (tag === 'TABLE') {
-    nodeMarkdown += parseTable(childNode, replaceString);
-    handled = true;
-  } else if (tag === 'CODE') {
-    nodeMarkdown += parseInlineCode(childNode);
-    handled = true;
-  } else if (tag === 'HR') {
-    nodeMarkdown += getHorizontalRules();
-    handled = true;
-  }
-
-  if (!handled) {
-    nodeMarkdown += parseNode(childNode, level);
-  }
-
-  // Add newlines for block elements
-  if (!CONSTANTS.INLINE_ELEMENTS.includes(tag)) {
-    nodeMarkdown += '\n\n';
-  }
-
-  return nodeMarkdown;
-}
-
-function parseParagraph(node) {
-  return replaceString(node.outerHTML);
+function isBetweenInlineElements({ previousSibling, nextSibling }) {
+  return [previousSibling, nextSibling].every(
+    (sibling) => isElement(sibling) && isInlineElement(sibling),
+  );
 }
 
 module.exports = parseNode;
