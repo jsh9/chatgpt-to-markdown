@@ -41,6 +41,17 @@ Then click on the icon of this extension, or use the following keyboard shortcut
 
 A markdown file will automatically be saved to your `Downloads` folder.
 
+ChatGPT only loads and renders the messages that are close to the visible part of the page. Therefore, this extension scrolls through the whole conversation before it saves the file. This may take a while for long conversations. Please keep the tab open and visible in the meantime.
+
+### 3.1. Privacy
+
+This extension only reads the page that you're looking at, and only when you click on its icon (or use the keyboard shortcut). It doesn't send any data anywhere.
+
+### 3.2. Known limitations
+
+- Images that ChatGPT generates are exported as a placeholder (such as `[Image: ...]`) if their URLs are only valid within the current page
+- Attached files, and content in embedded frames (such as deep research reports), are not exported
+
 ## 4. Local debugging and testing (for developers)
 
 You can clone this repository, make small tweaks to it (if you code Javascript) as you'd like.

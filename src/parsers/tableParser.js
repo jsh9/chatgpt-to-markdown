@@ -1,49 +1,37 @@
-function parseTable(node, replaceString) {
-  let tableMarkdown = '\n';
-  node.childNodes.forEach((tableSectionNode) => {
-    if (
-      tableSectionNode.nodeType === Node.ELEMENT_NODE &&
-      (tableSectionNode.tagName === 'THEAD' ||
-        tableSectionNode.tagName === 'TBODY')
-    ) {
-      // Get table rows
-      let tableRows = '';
-      let tableColCount = 0;
-      tableSectionNode.childNodes.forEach((tableRowNode) => {
-        if (
-          tableRowNode.nodeType === Node.ELEMENT_NODE &&
-          tableRowNode.tagName === 'TR'
-        ) {
-          // Get table cells
-          let tableCells = '';
+const { parseInlineChildren } = require('./inlineParser');
 
-          tableRowNode.childNodes.forEach((tableCellNode) => {
-            if (
-              tableCellNode.nodeType === Node.ELEMENT_NODE &&
-              (tableCellNode.tagName === 'TD' || tableCellNode.tagName === 'TH')
-            ) {
-              tableCells += `| ${replaceString(tableCellNode.outerHTML)} `;
-              if (tableSectionNode.tagName === 'THEAD') {
-                tableColCount++;
-              }
-            }
-          });
-          tableRows += `${tableCells}|\n`;
-        }
-      });
+function parseTableCell(node) {
+  return parseInlineChildren(node)
+    .trim()
+    .replace(/\|/g, '\\|')
+    .replace(/\s*\n\s*/g, '<br>');
+}
 
-      tableMarkdown += tableRows;
+function buildTableRow(cells) {
+  return `| ${cells.join(' | ')} |\n`;
+}
 
-      if (tableSectionNode.tagName === 'THEAD') {
-        const headerRowDivider = `| ${Array(tableColCount)
-          .fill('---')
-          .join(' | ')} |\n`;
-        tableMarkdown += headerRowDivider;
-      }
-    }
-  });
+function parseTable(node) {
+  const rows = Array.from(node.querySelectorAll('tr'))
+    .filter((row) => row.closest('table') === node)
+    .map((row) =>
+      Array.from(row.children)
+        .filter((cell) => cell.tagName === 'TH' || cell.tagName === 'TD')
+        .map(parseTableCell),
+    )
+    .filter((cells) => cells.length > 0);
 
-  return tableMarkdown;
+  if (rows.length === 0) {
+    return '';
+  }
+
+  // Markdown tables always need a header row
+  const [headerCells, ...bodyRows] = rows;
+  return (
+    buildTableRow(headerCells) +
+    buildTableRow(headerCells.map(() => '---')) +
+    bodyRows.map(buildTableRow).join('')
+  );
 }
 
 module.exports = {

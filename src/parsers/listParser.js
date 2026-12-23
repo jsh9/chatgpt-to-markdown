@@ -16,51 +16,40 @@ function getSpaces(level) {
   return ' '.repeat(numSpaces);
 }
 
+function getListItems(node) {
+  return Array.from(node.children).filter((child) => child.tagName === 'LI');
+}
+
 function parseOrderedList(node, level, parseNodeFn) {
-  var orderedListMarkdown = '\n';
   const spaces = getSpaces(level);
-  const childNodes = node.childNodes;
-
-  for (var i = 0; i < childNodes.length; i++) {
-    const listItemNode = childNodes[i];
-
-    if (
-      listItemNode.nodeType === Node.ELEMENT_NODE &&
-      listItemNode.tagName === 'LI'
-    ) {
-      orderedListMarkdown += `${spaces}${i + node.start}. ${parseNodeFn(
-        listItemNode,
-        level + 1,
-      )}\n`;
-    }
-  }
-
-  return orderedListMarkdown + '\n';
+  const items = getListItems(node).map(
+    (item, i) =>
+      `${spaces}${node.start + i}. ${parseNodeFn(item, level + 1)}\n`,
+  );
+  return '\n' + items.join('') + '\n';
 }
 
 function parseUnorderedList(node, level, parseNodeFn) {
-  var unorderedListMarkdown = '\n';
   const spaces = getSpaces(level);
-  const childNodes = node.childNodes;
+  const items = getListItems(node).map(
+    (item) => `${spaces}- ${parseNodeFn(item, level + 1)}\n`,
+  );
+  return '\n' + items.join('') + '\n';
+}
 
-  for (var i = 0; i < childNodes.length; i++) {
-    const listItemNode = childNodes[i];
-
-    if (
-      listItemNode.nodeType === Node.ELEMENT_NODE &&
-      listItemNode.tagName === 'LI'
-    ) {
-      unorderedListMarkdown += `${spaces}- ${parseNodeFn(
-        listItemNode,
-        level + 1,
-      )}\n`;
-    }
-  }
-
-  return unorderedListMarkdown + '\n';
+/** Convert the definitions of the footnotes at the end of a message. */
+function parseFootnotes(node, parseNodeFn) {
+  return Array.from(node.querySelectorAll('ol > li'))
+    .map((item, i) => {
+      const match = /fn-(.+)$/.exec(item.id);
+      const label = match ? match[1] : i + 1;
+      return `[^${label}]: ${parseNodeFn(item, 0).trim()}\n\n`;
+    })
+    .join('');
 }
 
 module.exports = {
   parseOrderedList,
   parseUnorderedList,
+  parseFootnotes,
 };

@@ -1,15 +1,6 @@
 const getHorizontalRules = require('../utils/getHorizontalRules');
-const {
-  getDatasetRole,
-  getMessageContainer,
-  getRoleFromClassName,
-} = require('./elementDetector');
-
-let headerHandledMessages = new WeakSet();
-
-function resetHeaderHandledMessages() {
-  headerHandledMessages = new WeakSet();
-}
+const { getTagName } = require('./elementDetector');
+const { parseInlineChildren } = require('./inlineParser');
 
 function buildHeaderForRole(role) {
   if (role === 'user') {
@@ -21,42 +12,6 @@ function buildHeaderForRole(role) {
   }
 
   return '';
-}
-
-function maybeAddMessageHeading(node) {
-  if (!node || node.nodeType !== Node.ELEMENT_NODE) {
-    return '';
-  }
-
-  const datasetRole = getDatasetRole(node);
-  if (datasetRole) {
-    if (!headerHandledMessages.has(node)) {
-      const header = buildHeaderForRole(datasetRole);
-      if (header) {
-        headerHandledMessages.add(node);
-        return header;
-      }
-    }
-    return '';
-  }
-
-  const roleFromClass = getRoleFromClassName(node);
-
-  if (!roleFromClass) {
-    return '';
-  }
-
-  const container = getMessageContainer(node) || node;
-  if (headerHandledMessages.has(container)) {
-    return '';
-  }
-
-  const header = buildHeaderForRole(roleFromClass);
-  if (header) {
-    headerHandledMessages.add(container);
-  }
-
-  return header;
 }
 
 function stripWrappingFormatting(text) {
@@ -104,27 +59,18 @@ function removeBoldFormatting(text) {
   return result;
 }
 
-function generatePounds(count) {
-  let pounds = '';
-  for (let i = 0; i < count; i++) {
-    pounds += '#';
-  }
-  return pounds;
-}
-
-function parseHeader(node, tag, replaceString) {
-  var headerLevel = parseInt(tag.charAt(tag.length - 1), 10);
-  var pounds = generatePounds(headerLevel);
-  var content = replaceString(node.outerHTML);
-  content = stripWrappingFormatting(content);
+function parseHeader(node) {
+  const headerLevel = parseInt(getTagName(node).charAt(1), 10);
+  let content = stripWrappingFormatting(
+    parseInlineChildren(node).trim().replace(/\n+/g, ' '),
+  );
   if (headerLevel >= 2) {
     content = removeBoldFormatting(content);
   }
-  return pounds + ' ' + content;
+  return '#'.repeat(headerLevel) + ' ' + content;
 }
 
 module.exports = {
-  resetHeaderHandledMessages,
-  maybeAddMessageHeading,
+  buildHeaderForRole,
   parseHeader,
 };

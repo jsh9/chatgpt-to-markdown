@@ -16,7 +16,8 @@ module.exports = {
         use: {
           loader: 'babel-loader',
           options: {
-            presets: ['@babel/preset-env']
+            // Chrome 88 is the first version that supports Manifest V3
+            presets: [['@babel/preset-env', { targets: { chrome: '88' } }]]
           }
         }
       }
